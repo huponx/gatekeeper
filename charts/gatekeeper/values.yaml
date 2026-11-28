@@ -31,11 +31,23 @@ application:
           items:
             - key: ca.crt
               path: ca.crt
+      # The certificate of gatekeeper itself, for the HTTPS listener (Secret of the Certificate in mm-deploy
+      # infra-services/<env>/certificates). A separate volume: the CA above comes from identity and keeps working
+      # while this Secret does not exist yet.
+      - name: server-tls
+        secret:
+          secretName: gatekeeper-grpc-tls
+          optional: true
     container:
       image:
         repository: huponx/gatekeeper
         tag: "0.0.0"
       port: 8080
+      # HTTPS_ADDR (below): the TLS listener for the calls of identity (back-channel logout); serves only once
+      # GRPC_TLS_CERT_FILE/KEY_FILE are set. The ingress and the probes use 8080.
+      extraPorts:
+        - name: https
+          containerPort: 8443
       envFrom:
         - configMapRef:
             name: '{{ include "common.name" . }}-env-vars'
@@ -74,11 +86,19 @@ application:
         - name: grpc-tls
           mountPath: /var/run/tls
           readOnly: true
+        - name: server-tls
+          mountPath: /var/run/tls-server
+          readOnly: true
   serviceAccount:
     create: true
   service:
     enabled: true
     port: 8080
+    extraPorts:
+      - name: https
+        port: 8443
+        targetPort: 8443
+        protocol: TCP
   config:
     data:
       HOST: "0.0.0.0"
@@ -87,6 +107,7 @@ application:
       GATEKEEPER_ROUTES_FILE: /etc/gatekeeper/routes.yaml
       # the CA trusted by the gRPC clients of this service; used only once a *_INSECURE variable is false
       GRPC_TLS_CA_FILE: /var/run/tls/ca.crt
+      HTTPS_ADDR: ":8443"
   # Secret values stay out of git: reference existing Secrets (mm-deploy overrides this list).
   secrets: []
   ingress:

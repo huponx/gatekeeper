@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -23,6 +24,7 @@ import (
 	"github.com/huponx/gocommon/jwtx"
 	"github.com/huponx/gocommon/logging"
 	"github.com/huponx/gocommon/oidcclient"
+	"github.com/huponx/gocommon/tlsconfig"
 	"github.com/huponx/gocommon/tokenexchange"
 	"github.com/redis/go-redis/v9"
 	"go.uber.org/zap"
@@ -143,6 +145,23 @@ func main() {
 			errCh <- err
 		}
 	}()
+	var srvTLS *http.Server
+	if st := cfg.ServerTLS(); cfg.HTTPSAddr != "" && st.Enabled() {
+		srvTLS = &http.Server{
+			Handler: router, ReadHeaderTimeout: srv.ReadHeaderTimeout, ReadTimeout: srv.ReadTimeout,
+			WriteTimeout: srv.WriteTimeout, IdleTimeout: srv.IdleTimeout, MaxHeaderBytes: srv.MaxHeaderBytes,
+		}
+		hl, err := net.Listen("tcp", cfg.HTTPSAddr)
+		if err != nil {
+			log.Fatal("listen https", zap.Error(err), zap.String("addr", cfg.HTTPSAddr))
+		}
+		go func() {
+			log.Info("gatekeeper https listening", zap.String("addr", cfg.HTTPSAddr))
+			if err := tlsconfig.ServeTLS(srvTLS, hl, st); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errCh <- err
+			}
+		}()
+	}
 	select {
 	case <-ctx.Done():
 	case err := <-errCh:
@@ -151,5 +170,8 @@ func main() {
 	shut, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer cancel()
 	_ = srv.Shutdown(shut)
+	if srvTLS != nil {
+		_ = srvTLS.Shutdown(shut)
+	}
 	px.Close()
 }

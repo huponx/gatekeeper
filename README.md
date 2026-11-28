@@ -84,7 +84,7 @@ routes:
 | `GATEKEEPER_ALLOWED_ORIGINS` | empty | former name of `GATEKEEPER_UI_ORIGINS`, merged with it |
 | `GATEKEEPER_SESSION_IDLE_TTL` / `_ABSOLUTE_TTL` | `8h` / `168h` | sliding and hard lifetime |
 | `GATEKEEPER_ACR_VALUES` | empty | for example `mfa` to require a second factor on every login |
-| `GATEKEEPER_UPSTREAM_INSECURE` | `true` | plain gRPC to upstreams; `false` dials TLS and trusts `GRPC_TLS_CA_FILE` (plus the system roots); `insecure` of an upstream in `routes.yaml` overrides it |
+| `GATEKEEPER_UPSTREAM_INSECURE` | `true` | plain gRPC to upstreams; `false` dials TLS and trusts `GRPC_TLS_CA_FILE` (plus the system roots); `insecure` of an upstream (chart value `routes.upstreams.<name>.insecure`) overrides it, so one upstream can move to TLS at a time |
 | `GATEKEEPER_UPSTREAM_MAX_RECV_BYTES` | `16777216` | largest gRPC message accepted from an upstream (at least 1 MiB). A synchronous export of the dictionary travels in one message of up to `DICTIONARY_EXPORT_MAX_BYTES_CEILING` (10 MiB by default), so keep this above it plus a margin. Streamed downloads (below) use small chunks and are not bound by it |
 | `GATEKEEPER_ARGOCD_URL`, `GATEKEEPER_ARGOCD_TOKEN` | empty | turn on `GET /api/system/status` (the status of the ArgoCD applications for the admin home page): the address of `argocd-server` (in the cluster `http://argocd-server.argocd.svc.cluster.local`) and the API token of a read-only account (mm-ansible `argocd_api_tokens`). Both or neither. Without them the route answers 404 `not_configured` |
 | `GATEKEEPER_ARGOCD_PROJECT` | empty | list only the applications of this ArgoCD project |

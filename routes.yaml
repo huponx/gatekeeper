@@ -136,6 +136,8 @@ routes:
   - {http: "GET /api/dictionary/users/{user_id}/quota", grpc: dictionary.v1.DictionaryService/GetUserQuota, upstream: dictionary}
   - {http: "PUT /api/dictionary/users/{user_id}/quota", grpc: dictionary.v1.DictionaryService/SetUserQuota, upstream: dictionary}
   - {http: "POST /api/dictionary/users/{user_id}/storage/recalculate", grpc: dictionary.v1.DictionaryService/RecalculateUserStorage, upstream: dictionary}
+  # runs the cleanup of dictionary-worker now (administrators)
+  - {http: "POST /api/dictionary/cleanup", grpc: dictionary.v1.DictionaryService/RunCleanup, upstream: dictionary, timeout: 5m}
   - {http: "GET /api/dictionary/me/storage", grpc: dictionary.v1.DictionaryService/GetMyStorage, upstream: dictionary}
   - {http: "GET /api/dictionary/me/settings", grpc: dictionary.v1.DictionaryService/GetMySettings, upstream: dictionary}
   - {http: "PUT /api/dictionary/me/settings", grpc: dictionary.v1.DictionaryService/UpdateMySettings, upstream: dictionary}

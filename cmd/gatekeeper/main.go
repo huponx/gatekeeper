@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/huponx/gatekeeper/internal/appconfig"
 	"github.com/huponx/gatekeeper/internal/bff"
+	"github.com/huponx/gatekeeper/internal/metrics"
 	"github.com/huponx/gatekeeper/internal/proxy"
 	"github.com/huponx/gatekeeper/internal/routes"
 	"github.com/huponx/gatekeeper/internal/session"
@@ -23,6 +24,7 @@ import (
 	"github.com/huponx/gocommon/httpx"
 	"github.com/huponx/gocommon/jwtx"
 	"github.com/huponx/gocommon/logging"
+	gometrics "github.com/huponx/gocommon/metrics"
 	"github.com/huponx/gocommon/oidcclient"
 	"github.com/huponx/gocommon/tlsconfig"
 	"github.com/huponx/gocommon/tokenexchange"
@@ -45,6 +47,10 @@ func main() {
 		panic(err)
 	}
 	defer logging.Sync(log)
+
+	reg := gometrics.NewRegistry(metrics.Collectors()...)
+	rpc := gometrics.NewRPC(reg)
+	defer gometrics.Serve(cfg.MetricsAddr, reg, log)()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -95,7 +101,7 @@ func main() {
 		if u.Insecure != nil {
 			insecure = *u.Insecure
 		}
-		opts := []grpcclient.Option{grpcclient.WithLogger(log), grpcclient.WithInsecure(insecure),
+		opts := []grpcclient.Option{grpcclient.WithLogger(log), grpcclient.WithMetrics(rpc), grpcclient.WithInsecure(insecure),
 			grpcclient.WithMaxMsgSize(cfg.UpstreamMaxRecvBytes, 0)}
 		if !insecure {
 			opts = append(opts, grpcclient.WithTLSFiles(cfg.ClientTLS()))
@@ -117,7 +123,7 @@ func main() {
 
 	gin.SetMode(gin.ReleaseMode)
 	router := gin.New()
-	router.Use(gin.Recovery(), httpx.Logger(log), httpx.RequestContext(), httpx.AccessLog())
+	router.Use(gin.Recovery(), httpx.Metrics(rpc), httpx.Logger(log), httpx.RequestContext(), httpx.AccessLog())
 	router.GET("/healthz", healthz.Live())
 	router.GET("/readyz", healthz.Ready(healthz.Check{Name: "redis", Fn: func(ctx context.Context) error { return rdb.Ping(ctx).Err() }}))
 	srvBFF := bff.New(bff.Config{

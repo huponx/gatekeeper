@@ -13,6 +13,8 @@ import (
 type Gatekeeper struct {
 	config.Log
 	config.Redis
+	// METRICS_ADDR serves /metrics for Prometheus (shared gocommon metrics and gatekeeper_*). Empty: no metrics.
+	config.Metrics
 	// GRPCTLS: GRPC_TLS_CA_FILE trusts the upstreams that serve TLS; the certificate pair serves HTTPS_ADDR.
 	config.GRPCTLS
 	// GRPC_TLS_CERT_FILE/KEY_FILE and HTTPS_ADDR: a second HTTP listener over TLS (back-channel logout of identity).

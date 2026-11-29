@@ -15,6 +15,9 @@ routes:
     courier: {target: "courier.application.svc.cluster.local:9090"}
 
 application:
+  # Grafana Alloy scrapes /metrics of METRICS_ADDR (:9100); alerts and dashboards live in mm-ansible monitoring/.
+  metrics:
+    enabled: true
   deployment:
     # routes.yaml comes from the ConfigMap gatekeeper-routes that this chart renders
     # (templates/routes-configmap.yaml).

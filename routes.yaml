@@ -188,3 +188,5 @@ routes:
 capabilities:
   bill.invoices: {any_of: ["bill:invoice:read"]}
   system.status: {any_of: ["system:status:read"]}
+  # who identity addresses the new registrations to: the portal lists the "Administration" notification settings only for them
+  registrations.approve: {any_of: ["identity:user:approve"]}

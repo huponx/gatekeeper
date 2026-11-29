@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/huponx/gatekeeper/internal/metrics"
 	"github.com/huponx/gatekeeper/internal/proxy"
 	"github.com/huponx/gatekeeper/internal/routes"
 	"github.com/huponx/gatekeeper/internal/session"
@@ -309,6 +310,9 @@ func (s *Server) callback(c *gin.Context) {
 		return
 	}
 	id, err := s.sessions.Create(ctx, sess)
+	if err == nil {
+		metrics.Session(metrics.SessionCreated, 1)
+	}
 	if err != nil {
 		s.log.Error("create session", zap.Error(err))
 		fail(c, http.StatusServiceUnavailable, "unavailable", "sign-in is unavailable")
@@ -361,6 +365,7 @@ func (s *Server) authenticate(c *gin.Context) (string, *session.Session, *authn.
 		// a token that no longer verifies (key rotated away, revoked user): the session is over
 		if apperror.From(err).HTTPStatus() == http.StatusUnauthorized {
 			_ = s.sessions.Delete(ctx, id)
+			metrics.Session(metrics.SessionRevoked, 1)
 			s.clearCookie(c, sessionCookie)
 			fail(c, http.StatusUnauthorized, "unauthenticated", "sign in again")
 		} else {
@@ -402,6 +407,7 @@ func (s *Server) authenticateBearer(c *gin.Context) (string, *session.Session, *
 func (s *Server) refresh(ctx context.Context, id string, sess *session.Session) (*session.Session, error) {
 	if sess.RefreshToken == "" {
 		_ = s.sessions.Delete(ctx, id)
+		metrics.Session(metrics.SessionRevoked, 1)
 		return nil, session.ErrNotFound
 	}
 	got, err := s.sessions.Lock(ctx, id, 10*time.Second)
@@ -430,6 +436,7 @@ func (s *Server) refresh(ctx context.Context, id string, sess *session.Session) 
 	t, err := s.oidc.Refresh(ctx, sess.RefreshToken)
 	if errors.Is(err, oidcclient.ErrInvalidGrant) {
 		_ = s.sessions.Delete(ctx, id) // revoked, expired or reused refresh token
+		metrics.Session(metrics.SessionRevoked, 1)
 		return nil, session.ErrNotFound
 	}
 	if err != nil {
@@ -526,6 +533,7 @@ func (s *Server) logout(c *gin.Context) {
 		return
 	}
 	_ = s.sessions.Delete(ctx, id)
+	metrics.Session(metrics.SessionLogout, 1)
 	s.clearCookie(c, sessionCookie)
 	if sess.RefreshToken != "" {
 		if err := s.oidc.Revoke(ctx, sess.RefreshToken, "refresh_token"); err != nil {
@@ -558,6 +566,7 @@ func (s *Server) backchannelLogout(c *gin.Context) {
 		fail(c, http.StatusServiceUnavailable, "unavailable", "try again")
 		return
 	}
+	metrics.Session(metrics.SessionBackChannel, n)
 	s.log.Info("back-channel logout", zap.String("sub", claims.Subject), zap.Int("sessions", n))
 	c.Status(http.StatusOK)
 }
@@ -751,6 +760,8 @@ func sseFrame(m *dynamicpb.Message) ([]byte, error) {
 // heartbeat, so an idle stream still writes). The stream ends at the route timeout; the browser reconnects with a
 // session that is checked again.
 func (s *Server) streamEvents(c *gin.Context, rt routes.Route, body []byte, tok string) {
+	metrics.StreamOpened()
+	defer metrics.StreamClosed()
 	rc := http.NewResponseController(c.Writer)
 	started := false
 	err := s.caller.CallStream(c.Request.Context(), rt, body, tok, func(m *dynamicpb.Message) error {

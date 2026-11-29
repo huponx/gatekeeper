@@ -267,3 +267,7 @@ Local `go.work` (git-ignored) points at `../gocommon`; after gocommon is release
 ## System status (`GET /api/system/status`)
 
 Not a gRPC route (so it is not in `routes.yaml`): gatekeeper calls the ArgoCD REST API (`GET /api/v1/applications`) with the read-only token and returns only `{apps: [{name, sync, health, revision, syncedAt}], checkedAt}`, no repository URLs or resource details. The caller must be signed in and hold `system:status:read` (migration V13 adds it to the catalog; `*` has it), else 403. The answer is cached for 30 seconds, a failed call answers 502 `unavailable` and the admin app says so without breaking its home page. The token is created by mm-ansible (`argocd_api_tokens`) into the Secret `gatekeeper-argocd` and read by the chart as `GATEKEEPER_ARGOCD_TOKEN`.
+
+## Metrics
+
+`METRICS_ADDR` (default `:9100`, empty turns it off) serves `/metrics` for Prometheus: `http_*`, `grpc_client_*` per upstream, `gatekeeper_sse_streams`, `gatekeeper_sessions_total{event}`. The chart sets `application.metrics.enabled: true`, so Grafana Alloy scrapes the pods and ships the series to Grafana Cloud; the alerts and dashboards are in mm-ansible `monitoring/` (the generic `platform` ones cover this service; `monitoring/dashboards/gatekeeper.json` has the streams and session panels). Contract and naming rule: `gocommon/README.md`, "metrics".

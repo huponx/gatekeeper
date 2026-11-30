@@ -73,6 +73,9 @@ routes:
   - {http: "GET /api/me/sessions", grpc: identity.v1.IdentityService/ListMySessions, upstream: identity}
   - {http: "DELETE /api/me/sessions/{id}", grpc: identity.v1.IdentityService/RevokeMySession, upstream: identity}
   - {http: "POST /api/me/sessions/revoke-others", grpc: identity.v1.IdentityService/RevokeMyOtherSessions, upstream: identity}
+  # the own per-application settings (a JSON object per `app`, e.g. the order of the portal cards); PUT replaces the whole object
+  - {http: "GET /api/me/settings", grpc: identity.v1.IdentityService/GetMyUserSettings, upstream: identity}
+  - {http: "PUT /api/me/settings", grpc: identity.v1.IdentityService/PutMyUserSettings, upstream: identity}
   # MFA per user
   - {http: "GET /api/users/{user_id}/mfa", grpc: identity.v1.IdentityService/GetUserMFA, upstream: identity}
   - {http: "PUT /api/users/{user_id}/mfa", grpc: identity.v1.IdentityService/SetUserMFA, upstream: identity}
@@ -181,12 +184,103 @@ routes:
   - {http: "PUT /api/courier/webhooks/{id}", grpc: courier.v1.AdminNotificationService/SaveWebhook, upstream: courier}
   - {http: "DELETE /api/courier/webhooks/{id}", grpc: courier.v1.AdminNotificationService/DeleteWebhook, upstream: courier}
   - {http: "POST /api/courier/webhooks/{id}/test", grpc: courier.v1.AdminNotificationService/TestWebhook, upstream: courier, timeout: 20s}
+  # workspaces (personal and family): who belongs to a workspace, roles and invitations. The user is the token's, never a
+  # field of the request. An invitation with an e-mail is accepted only by the account that has that e-mail.
+  - {http: "GET /api/workspaces", grpc: workspace.v1.WorkspaceService/ListWorkspaces, upstream: workspace}
+  - {http: "POST /api/workspaces", grpc: workspace.v1.WorkspaceService/CreateWorkspace, upstream: workspace}
+  - {http: "GET /api/workspaces/{workspace_id}/membership", grpc: workspace.v1.WorkspaceService/GetMembership, upstream: workspace}
+  - {http: "PUT /api/workspaces/{workspace_id}", grpc: workspace.v1.WorkspaceService/UpdateWorkspace, upstream: workspace}
+  - {http: "DELETE /api/workspaces/{workspace_id}", grpc: workspace.v1.WorkspaceService/DeleteWorkspace, upstream: workspace}
+  - {http: "GET /api/workspaces/{workspace_id}/members", grpc: workspace.v1.WorkspaceService/ListMembers, upstream: workspace}
+  - {http: "PUT /api/workspaces/{workspace_id}/members/{user_id}/role", grpc: workspace.v1.WorkspaceService/UpdateMemberRole, upstream: workspace}
+  - {http: "POST /api/workspaces/{workspace_id}/members/{user_id}/make-owner", grpc: workspace.v1.WorkspaceService/TransferOwnership, upstream: workspace}
+  - {http: "DELETE /api/workspaces/{workspace_id}/members/{user_id}", grpc: workspace.v1.WorkspaceService/RemoveMember, upstream: workspace}
+  - {http: "POST /api/workspaces/{workspace_id}/leave", grpc: workspace.v1.WorkspaceService/LeaveWorkspace, upstream: workspace}
+  - {http: "GET /api/workspaces/{workspace_id}/invites", grpc: workspace.v1.WorkspaceService/ListInvites, upstream: workspace}
+  - {http: "POST /api/workspaces/{workspace_id}/invites", grpc: workspace.v1.WorkspaceService/CreateInvite, upstream: workspace}
+  - {http: "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}", grpc: workspace.v1.WorkspaceService/RevokeInvite, upstream: workspace}
+  - {http: "POST /api/workspaces/{workspace_id}/invites/{invite_id}/resend", grpc: workspace.v1.WorkspaceService/ResendInvite, upstream: workspace}
+  - {http: "POST /api/workspace-invites/accept", grpc: workspace.v1.WorkspaceService/AcceptInvite, upstream: workspace}
+  # finance (the money of a workspace): every route is under /api/finance/workspaces/{workspace_id}; the service checks the
+  # membership and the access of the caller to each account. A create carries `idempotency_key` (a UUID) in its body and an
+  # update `expected_version`. int64 amounts travel as JSON strings.
+  - {http: "GET /api/finance/workspaces/{workspace_id}/accounts", grpc: finance.v1.FinanceService/ListAccounts, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/accounts", grpc: finance.v1.FinanceService/CreateAccount, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/accounts/{account_id}", grpc: finance.v1.FinanceService/GetAccount, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/accounts/{account_id}", grpc: finance.v1.FinanceService/UpdateAccount, upstream: finance}
+  - {http: "DELETE /api/finance/workspaces/{workspace_id}/accounts/{account_id}", grpc: finance.v1.FinanceService/DeleteAccount, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/accounts/{account_id}/summary", grpc: finance.v1.FinanceService/GetAccountSummary, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/accounts/{account_id}/entries", grpc: finance.v1.FinanceService/ListAccountEntries, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/accounts/{account_id}/access", grpc: finance.v1.FinanceService/ListAccountAccess, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/accounts/{account_id}/access", grpc: finance.v1.FinanceService/SetAccountAccess, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/accounts/{account_id}/adjust", grpc: finance.v1.FinanceService/AdjustAccountBalance, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/accounts/{account_id}/archive", grpc: finance.v1.FinanceService/ArchiveAccount, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/accounts/{account_id}/restore", grpc: finance.v1.FinanceService/RestoreAccount, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/accounts/move/preview", grpc: finance.v1.FinanceService/PreviewAccountMove, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/accounts/move", grpc: finance.v1.FinanceService/MoveAccounts, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/categories", grpc: finance.v1.FinanceService/ListCategories, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/categories", grpc: finance.v1.FinanceService/CreateCategory, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/categories/{category_id}", grpc: finance.v1.FinanceService/UpdateCategory, upstream: finance}
+  - {http: "DELETE /api/finance/workspaces/{workspace_id}/categories/{category_id}", grpc: finance.v1.FinanceService/DeleteCategory, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/categories/{category_id}/archive", grpc: finance.v1.FinanceService/ArchiveCategory, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/categories/{category_id}/restore", grpc: finance.v1.FinanceService/RestoreCategory, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/categories/{category_id}/merge", grpc: finance.v1.FinanceService/ReassignCategory, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/transactions", grpc: finance.v1.FinanceService/ListTransactions, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/transactions", grpc: finance.v1.FinanceService/CreateTransaction, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/transactions/{transaction_id}", grpc: finance.v1.FinanceService/GetTransaction, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/transactions/{transaction_id}", grpc: finance.v1.FinanceService/UpdateTransaction, upstream: finance}
+  - {http: "DELETE /api/finance/workspaces/{workspace_id}/transactions/{transaction_id}", grpc: finance.v1.FinanceService/DeleteTransaction, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/transactions/{transaction_id}/undo", grpc: finance.v1.FinanceService/UndoDeleteTransaction, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/transactions/{transaction_id}/complete", grpc: finance.v1.FinanceService/CompleteTransaction, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/transactions/{transaction_id}/refunds", grpc: finance.v1.FinanceService/ListRefunds, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/refunds", grpc: finance.v1.FinanceService/CreateRefund, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/transfers", grpc: finance.v1.FinanceService/CreateTransfer, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/transfers/{transaction_id}", grpc: finance.v1.FinanceService/UpdateTransfer, upstream: finance}
+  - {http: "DELETE /api/finance/workspaces/{workspace_id}/transfers/{transaction_id}", grpc: finance.v1.FinanceService/DeleteTransfer, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/transfers/{transaction_id}/undo", grpc: finance.v1.FinanceService/UndoDeleteTransfer, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/budgets", grpc: finance.v1.FinanceService/ListBudgets, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/budgets/history", grpc: finance.v1.FinanceService/ListBudgetHistory, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/budgets/workspace", grpc: finance.v1.FinanceService/SetWorkspaceBudget, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/budgets/categories/{category_id}", grpc: finance.v1.FinanceService/SetCategoryBudget, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/budgets/clear", grpc: finance.v1.FinanceService/ClearBudget, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/debts", grpc: finance.v1.FinanceService/ListDebts, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts", grpc: finance.v1.FinanceService/CreateDebt, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/debts/{debt_id}", grpc: finance.v1.FinanceService/GetDebt, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/debts/{debt_id}", grpc: finance.v1.FinanceService/UpdateDebt, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/void", grpc: finance.v1.FinanceService/VoidDebt, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/undo", grpc: finance.v1.FinanceService/UndoVoidDebt, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/debts/{debt_id}/payments", grpc: finance.v1.FinanceService/ListDebtPayments, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/payments", grpc: finance.v1.FinanceService/RecordDebtPayment, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/adjust", grpc: finance.v1.FinanceService/AdjustDebt, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debt-payments/{payment_id}/void", grpc: finance.v1.FinanceService/VoidDebtPayment, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debt-payments/{payment_id}/undo", grpc: finance.v1.FinanceService/UndoVoidDebtPayment, upstream: finance}
+  # savings goals: a goal holds allocations of money that sits in real accounts; no ledger entry is ever written
+  - {http: "GET /api/finance/workspaces/{workspace_id}/savings/goals", grpc: finance.v1.FinanceService/ListSavingsGoals, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals", grpc: finance.v1.FinanceService/CreateSavingsGoal, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}", grpc: finance.v1.FinanceService/GetSavingsGoal, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}", grpc: finance.v1.FinanceService/UpdateSavingsGoal, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/access", grpc: finance.v1.FinanceService/SetSavingsGoalAccess, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/archive", grpc: finance.v1.FinanceService/ArchiveSavingsGoal, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/restore", grpc: finance.v1.FinanceService/RestoreSavingsGoal, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/contributions", grpc: finance.v1.FinanceService/AddSavingsContribution, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/withdrawals", grpc: finance.v1.FinanceService/WithdrawSavings, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/savings/entries", grpc: finance.v1.FinanceService/ListSavingsEntries, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/savings/report", grpc: finance.v1.FinanceService/GetSavingsReport, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/quick-add", grpc: finance.v1.FinanceService/GetQuickAdd, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/dashboard", grpc: finance.v1.FinanceService/GetDashboard, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/report", grpc: finance.v1.FinanceService/GetReport, upstream: finance}
+  # realtime: tells a device that something changed in the workspace (no data; the device reads again)
+  - {http: "GET /api/finance/workspaces/{workspace_id}/events", grpc: finance.v1.FinanceService/StreamEvents, upstream: finance, sse: true, timeout: 10m}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/settings", grpc: finance.v1.FinanceService/GetSettings, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/settings", grpc: finance.v1.FinanceService/UpdateSettings, upstream: finance}
 
 # Capabilities: a name and a rule (same shape as authz.v1.rule) for what the UI asks in /auth/me `allowed` and no route
 # stands for. Every permission must be declared in a permissions.proto, else gatekeeper does not start. The name has no
 # space and no "/", so it never collides with a route key ("GET /api/users").
 capabilities:
   bill.invoices: {any_of: ["bill:invoice:read"]}
+  workspace.use: {any_of: ["workspace:workspace:read"]}
+  finance.ledger: {any_of: ["finance:ledger:read"]}
   system.status: {any_of: ["system:status:read"]}
   # who identity addresses the new registrations to: the portal lists the "Administration" notification settings only for them
   registrations.approve: {any_of: ["identity:user:approve"]}

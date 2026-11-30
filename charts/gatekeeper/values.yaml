@@ -13,9 +13,11 @@ routes:
     identity: {target: "identity.application.svc.cluster.local:9090"}
     dictionary: {target: "dictionary.application.svc.cluster.local:9090"}
     courier: {target: "courier.application.svc.cluster.local:9090"}
+    workspace: {target: "workspace.application.svc.cluster.local:9090"}
+    finance: {target: "finance.application.svc.cluster.local:9090"}
 
 application:
-  # Grafana Alloy scrapes /metrics of METRICS_ADDR (:9100); alerts and dashboards live in mm-ansible monitoring/.
+  # Grafana Alloy scrapes /metrics of METRICS_ADDR (:9100); alerts and dashboards live in the mm-monitoring repository.
   metrics:
     enabled: true
   deployment:

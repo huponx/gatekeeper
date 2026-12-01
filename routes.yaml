@@ -254,6 +254,22 @@ routes:
   - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/adjust", grpc: finance.v1.FinanceService/AdjustDebt, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/debt-payments/{payment_id}/void", grpc: finance.v1.FinanceService/VoidDebtPayment, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/debt-payments/{payment_id}/undo", grpc: finance.v1.FinanceService/UndoVoidDebtPayment, upstream: finance}
+  # installments: a plan is metadata + a schedule; only the transfers and expenses it links move balances
+  - {http: "GET /api/finance/workspaces/{workspace_id}/installments", grpc: finance.v1.FinanceService/ListInstallmentPlans, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installments", grpc: finance.v1.FinanceService/CreateInstallmentPlan, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/installments/{plan_id}", grpc: finance.v1.FinanceService/GetInstallmentPlan, upstream: finance}
+  - {http: "PUT /api/finance/workspaces/{workspace_id}/installments/{plan_id}", grpc: finance.v1.FinanceService/UpdateInstallmentPlan, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installments/{plan_id}/cancel", grpc: finance.v1.FinanceService/CancelInstallmentPlan, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installments/{plan_id}/payments", grpc: finance.v1.FinanceService/RecordInstallmentPayment, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/installments/{plan_id}/linkable-transfers", grpc: finance.v1.FinanceService/ListLinkableTransfers, upstream: finance}
+  - {http: "GET /api/finance/workspaces/{workspace_id}/installments/{plan_id}/settlement-preview", grpc: finance.v1.FinanceService/PreviewInstallmentSettlement, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installments/{plan_id}/settle", grpc: finance.v1.FinanceService/SettleInstallmentPlan, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installments/{plan_id}/settle/undo", grpc: finance.v1.FinanceService/UndoInstallmentSettlement, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installment-periods/{period_id}/charged", grpc: finance.v1.FinanceService/MarkInstallmentCharged, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installment-periods/{period_id}/charge", grpc: finance.v1.FinanceService/RecordInstallmentCharge, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installment-periods/{period_id}/charge/undo", grpc: finance.v1.FinanceService/UndoInstallmentCharge, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installment-periods/{period_id}/waive", grpc: finance.v1.FinanceService/WaiveInstallment, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/installment-payments/{payment_id}/undo", grpc: finance.v1.FinanceService/UndoInstallmentPayment, upstream: finance}
   # savings goals: a goal holds allocations of money that sits in real accounts; no ledger entry is ever written
   - {http: "GET /api/finance/workspaces/{workspace_id}/savings/goals", grpc: finance.v1.FinanceService/ListSavingsGoals, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals", grpc: finance.v1.FinanceService/CreateSavingsGoal, upstream: finance}

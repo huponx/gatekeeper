@@ -201,6 +201,29 @@ routes:
   - {http: "DELETE /api/workspaces/{workspace_id}/invites/{invite_id}", grpc: workspace.v1.WorkspaceService/RevokeInvite, upstream: workspace}
   - {http: "POST /api/workspaces/{workspace_id}/invites/{invite_id}/resend", grpc: workspace.v1.WorkspaceService/ResendInvite, upstream: workspace}
   - {http: "POST /api/workspace-invites/accept", grpc: workspace.v1.WorkspaceService/AcceptInvite, upstream: workspace}
+  # how many family workspaces a user may be in: one limit for everybody and one per user (the admin app)
+  - {http: "GET /api/workspace-limits", grpc: workspace.v1.WorkspaceService/GetWorkspaceLimits, upstream: workspace}
+  - {http: "PUT /api/workspace-limits", grpc: workspace.v1.WorkspaceService/SetWorkspaceLimits, upstream: workspace}
+  - {http: "GET /api/workspace-limits/users", grpc: workspace.v1.WorkspaceService/ListUserLimits, upstream: workspace}
+  - {http: "GET /api/workspace-limits/users/{user_id}", grpc: workspace.v1.WorkspaceService/GetUserLimit, upstream: workspace}
+  - {http: "PUT /api/workspace-limits/users/{user_id}", grpc: workspace.v1.WorkspaceService/SetUserLimit, upstream: workspace}
+  # calendar (the days off of a country, shared by the apps): anybody signed in reads; the admin app writes. Dates are
+  # YYYY-MM-DD; a day off that is not a weekly one is a `holiday`, a weekly day off worked to make up for one a `workday`.
+  - {http: "GET /api/calendar/countries", grpc: calendar.v1.CalendarService/ListCountries, upstream: calendar}
+  - {http: "PUT /api/calendar/countries/{country}", grpc: calendar.v1.CalendarService/PutCountry, upstream: calendar}
+  - {http: "GET /api/calendar/countries/{country}/days", grpc: calendar.v1.CalendarService/ListDays, upstream: calendar}
+  - {http: "PUT /api/calendar/countries/{country}/days/{day}", grpc: calendar.v1.CalendarService/PutDay, upstream: calendar}
+  - {http: "DELETE /api/calendar/countries/{country}/days/{day}", grpc: calendar.v1.CalendarService/DeleteDay, upstream: calendar}
+  - {http: "POST /api/calendar/countries/{country}/import", grpc: calendar.v1.CalendarService/ImportDays, upstream: calendar}
+  - {http: "POST /api/calendar/countries/{country}/copy-year", grpc: calendar.v1.CalendarService/CopyYear, upstream: calendar}
+  - {http: "GET /api/calendar/countries/{country}/non-working-days", grpc: calendar.v1.CalendarService/ListNonWorkingDays, upstream: calendar}
+  - {http: "GET /api/calendar/countries/{country}/next-business-day", grpc: calendar.v1.CalendarService/NextBusinessDay, upstream: calendar}
+  - {http: "GET /api/calendar/countries/{country}/coverage", grpc: calendar.v1.CalendarService/GetCoverage, upstream: calendar}
+  # the system categories every workspace shares (the admin app): a workspace never edits them, it can hide one and name it per language
+  - {http: "GET /api/finance/system-categories", grpc: finance.v1.FinanceService/ListSystemCategories, upstream: finance}
+  - {http: "PUT /api/finance/system-categories/{key}", grpc: finance.v1.FinanceService/PutSystemCategory, upstream: finance}
+  - {http: "POST /api/finance/system-categories/{key}/archive", grpc: finance.v1.FinanceService/ArchiveSystemCategory, upstream: finance}
+  - {http: "POST /api/finance/system-categories/{key}/restore", grpc: finance.v1.FinanceService/RestoreSystemCategory, upstream: finance}
   # finance (the money of a workspace): every route is under /api/finance/workspaces/{workspace_id}; the service checks the
   # membership and the access of the caller to each account. A create carries `idempotency_key` (a UUID) in its body and an
   # update `expected_version`. int64 amounts travel as JSON strings.
@@ -280,6 +303,9 @@ routes:
   - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/restore", grpc: finance.v1.FinanceService/RestoreSavingsGoal, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/contributions", grpc: finance.v1.FinanceService/AddSavingsContribution, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/withdrawals", grpc: finance.v1.FinanceService/WithdrawSavings, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/uses", grpc: finance.v1.FinanceService/UseSavings, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/mark-used", grpc: finance.v1.FinanceService/MarkSavingsGoalUsed, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/savings/goals/{goal_id}/reopen", grpc: finance.v1.FinanceService/ReopenSavingsGoal, upstream: finance}
   - {http: "GET /api/finance/workspaces/{workspace_id}/savings/entries", grpc: finance.v1.FinanceService/ListSavingsEntries, upstream: finance}
   - {http: "GET /api/finance/workspaces/{workspace_id}/savings/report", grpc: finance.v1.FinanceService/GetSavingsReport, upstream: finance}
   - {http: "GET /api/finance/workspaces/{workspace_id}/quick-add", grpc: finance.v1.FinanceService/GetQuickAdd, upstream: finance}
@@ -289,6 +315,64 @@ routes:
   - {http: "GET /api/finance/workspaces/{workspace_id}/events", grpc: finance.v1.FinanceService/StreamEvents, upstream: finance, sse: true, timeout: 10m}
   - {http: "GET /api/finance/workspaces/{workspace_id}/settings", grpc: finance.v1.FinanceService/GetSettings, upstream: finance}
   - {http: "PUT /api/finance/workspaces/{workspace_id}/settings", grpc: finance.v1.FinanceService/UpdateSettings, upstream: finance}
+  # billing (the bills of a workspace, to pay and to collect): every route is under /api/billing/workspaces/{workspace_id}; the service
+  # checks the membership and who may see or change each bill (personal bills are the owner's only). A create carries `idempotency_key`
+  # (a UUID) in its body and an update `expected_version`. int64 amounts travel as JSON strings. CountOwnedBills is internal (the
+  # workspace service calls it when a member leaves): no route.
+  - {http: "GET /api/billing/workspaces/{workspace_id}/bills", grpc: billing.v1.BillingService/ListBills, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/bills", grpc: billing.v1.BillingService/CreateBill, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/bills/{bill_id}", grpc: billing.v1.BillingService/GetBill, upstream: billing}
+  - {http: "PUT /api/billing/workspaces/{workspace_id}/bills/{bill_id}", grpc: billing.v1.BillingService/UpdateBill, upstream: billing}
+  - {http: "PUT /api/billing/workspaces/{workspace_id}/bills/{bill_id}/items", grpc: billing.v1.BillingService/UpdateBillItems, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/bills/{bill_id}/skip", grpc: billing.v1.BillingService/SkipBill, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/bills/{bill_id}/cancel", grpc: billing.v1.BillingService/CancelBill, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/bills/{bill_id}/transfer-owner", grpc: billing.v1.BillingService/TransferBillOwner, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/bills/{bill_id}/payments", grpc: billing.v1.BillingService/RecordPayment, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/bills/{bill_id}/payments", grpc: billing.v1.BillingService/ListPayments, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/payments/{payment_id}/void", grpc: billing.v1.BillingService/VoidPayment, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/payments/{payment_id}/resolve", grpc: billing.v1.BillingService/ResolvePayment, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/bills/{bill_id}/adjustments", grpc: billing.v1.BillingService/AdjustBill, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/bills/{bill_id}/adjustments", grpc: billing.v1.BillingService/ListAdjustments, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/adjustments/{adjustment_id}/reverse", grpc: billing.v1.BillingService/ReverseAdjustment, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/payment-operations", grpc: billing.v1.BillingService/ListPaymentOperations, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/reviews", grpc: billing.v1.BillingService/ListReviews, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/templates", grpc: billing.v1.BillingService/ListTemplates, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/templates", grpc: billing.v1.BillingService/CreateTemplate, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/templates/{template_id}", grpc: billing.v1.BillingService/GetTemplate, upstream: billing}
+  - {http: "PUT /api/billing/workspaces/{workspace_id}/templates/{template_id}", grpc: billing.v1.BillingService/UpdateTemplate, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/templates/{template_id}/pause", grpc: billing.v1.BillingService/PauseTemplate, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/templates/{template_id}/resume", grpc: billing.v1.BillingService/ResumeTemplate, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/templates/{template_id}/end", grpc: billing.v1.BillingService/EndTemplate, upstream: billing}
+  - {http: "POST /api/billing/workspaces/{workspace_id}/templates/{template_id}/transfer-owner", grpc: billing.v1.BillingService/TransferTemplateOwner, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/overview", grpc: billing.v1.BillingService/GetOverview, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/activity", grpc: billing.v1.BillingService/ListActivity, upstream: billing}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/report", grpc: billing.v1.BillingService/GetReport, upstream: billing}
+  # realtime: tells a device that something changed in the workspace (no data; the device reads again)
+  - {http: "GET /api/billing/workspaces/{workspace_id}/events", grpc: billing.v1.BillingService/StreamEvents, upstream: billing, sse: true, timeout: 10m}
+  - {http: "GET /api/billing/workspaces/{workspace_id}/settings", grpc: billing.v1.BillingService/GetSettings, upstream: billing}
+  - {http: "PUT /api/billing/workspaces/{workspace_id}/settings", grpc: billing.v1.BillingService/UpdateSettings, upstream: billing}
+
+  # integration (provider connections of a workspace: link a provider account, sync it, read the normalized records): the
+  # service checks the membership and who owns each connection. ListChanges and GetRecords are internal (the apps, first
+  # billing, read through them with a service token, role integration_record_reader): no route. The admin routes define
+  # the providers (integration:provider:admin).
+  - {http: "GET /api/integration/providers", grpc: integration.v1.IntegrationService/ListProviders, upstream: integration}
+  - {http: "GET /api/integration/workspaces/{workspace_id}/connections", grpc: integration.v1.IntegrationService/ListConnections, upstream: integration}
+  - {http: "POST /api/integration/workspaces/{workspace_id}/connections", grpc: integration.v1.IntegrationService/CreateConnection, upstream: integration}
+  - {http: "PUT /api/integration/workspaces/{workspace_id}/connections/{connection_id}", grpc: integration.v1.IntegrationService/UpdateConnection, upstream: integration}
+  - {http: "DELETE /api/integration/workspaces/{workspace_id}/connections/{connection_id}", grpc: integration.v1.IntegrationService/DeleteConnection, upstream: integration}
+  - {http: "POST /api/integration/workspaces/{workspace_id}/connections/{connection_id}/sync", grpc: integration.v1.IntegrationService/SyncConnection, upstream: integration}
+  # answers the code (OTP, captcha) a login asked for; the code goes to the provider and is stored nowhere
+  - {http: "POST /api/integration/workspaces/{workspace_id}/connections/{connection_id}/resume", grpc: integration.v1.IntegrationService/ResumeConnection, upstream: integration}
+  - {http: "GET /api/integration/workspaces/{workspace_id}/connections/{connection_id}/records", grpc: integration.v1.IntegrationService/ListRecords, upstream: integration}
+  # realtime: tells a device that one of its connections changed (no data; the device reads again)
+  - {http: "GET /api/integration/workspaces/{workspace_id}/events", grpc: integration.v1.IntegrationService/StreamEvents, upstream: integration, sse: true, timeout: 10m}
+  - {http: "GET /api/integration/admin/providers", grpc: integration.v1.IntegrationService/AdminListProviders, upstream: integration}
+  - {http: "GET /api/integration/admin/providers/{provider_id}", grpc: integration.v1.IntegrationService/AdminGetProvider, upstream: integration}
+  - {http: "PUT /api/integration/admin/providers/{provider_id}", grpc: integration.v1.IntegrationService/AdminPutProvider, upstream: integration}
+  - {http: "POST /api/integration/admin/providers/{provider_id}/test", grpc: integration.v1.IntegrationService/AdminTestProvider, upstream: integration, timeout: 60s}
+  # checks a spec without saving it (a path of its own: "validate" cannot sit beside {provider_id})
+  - {http: "POST /api/integration/admin/provider-spec/validate", grpc: integration.v1.IntegrationService/AdminValidateSpec, upstream: integration}
 
 # Capabilities: a name and a rule (same shape as authz.v1.rule) for what the UI asks in /auth/me `allowed` and no route
 # stands for. Every permission must be declared in a permissions.proto, else gatekeeper does not start. The name has no
@@ -297,6 +381,11 @@ capabilities:
   bill.invoices: {any_of: ["bill:invoice:read"]}
   workspace.use: {any_of: ["workspace:workspace:read"]}
   finance.ledger: {any_of: ["finance:ledger:read"]}
+  billing.bills: {any_of: ["billing:bill:read"]}
+  billing.write: {any_of: ["billing:bill:write"]}
+  billing.templates: {any_of: ["billing:template:write"]}
+  integration.use: {any_of: ["integration:connection:use"]}
+  integration.admin: {any_of: ["integration:provider:admin"]}
   system.status: {any_of: ["system:status:read"]}
   # who identity addresses the new registrations to: the portal lists the "Administration" notification settings only for them
   registrations.approve: {any_of: ["identity:user:approve"]}

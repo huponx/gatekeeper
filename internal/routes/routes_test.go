@@ -89,7 +89,7 @@ func TestChartRoutes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tbl, err := Parse([]byte("upstreams:\n  identity: {target: \"identity:9090\"}\n  dictionary: {target: \"dictionary:9090\"}\n  courier: {target: \"courier:9090\"}\n  workspace: {target: \"workspace:9090\"}\n  finance: {target: \"finance:9090\"}\n"+string(raw)), DescriptorRules(files))
+	tbl, err := Parse([]byte("upstreams:\n  identity: {target: \"identity:9090\"}\n  dictionary: {target: \"dictionary:9090\"}\n  courier: {target: \"courier:9090\"}\n  workspace: {target: \"workspace:9090\"}\n  finance: {target: \"finance:9090\"}\n  calendar: {target: \"calendar:9090\"}\n  billing: {target: \"billing:9090\"}\n  integration: {target: \"integration:9090\"}\n"+string(raw)), DescriptorRules(files))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +97,7 @@ func TestChartRoutes(t *testing.T) {
 		t.Fatal("no routes")
 	}
 	declared := map[string]bool{}
-	for _, path := range []string{"identity/v1/permissions.proto", "dictionary/v1/permissions.proto", "courier/v1/permissions.proto", "workspace/v1/permissions.proto", "finance/v1/permissions.proto"} {
+	for _, path := range []string{"identity/v1/permissions.proto", "dictionary/v1/permissions.proto", "courier/v1/permissions.proto", "workspace/v1/permissions.proto", "finance/v1/permissions.proto", "calendar/v1/permissions.proto", "billing/v1/permissions.proto", "integration/v1/permissions.proto"} {
 		fd, err := files.FindFileByPath(path)
 		if err != nil {
 			t.Fatalf("%s is not in descriptors.binpb (make descriptors): %v", path, err)
@@ -217,11 +217,11 @@ func TestShippedCapabilitiesAreDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tbl, err := Parse([]byte("upstreams:\n  identity: {target: x}\n  dictionary: {target: x}\n  courier: {target: x}\n  workspace: {target: x}\n  finance: {target: x}\n"+string(raw)), DescriptorRules(files))
+	tbl, err := Parse([]byte("upstreams:\n  identity: {target: x}\n  dictionary: {target: x}\n  courier: {target: x}\n  workspace: {target: x}\n  finance: {target: x}\n  calendar: {target: x}\n  billing: {target: x}\n  integration: {target: x}\n"+string(raw)), DescriptorRules(files))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"bill.invoices", "system.status"} {
+	for _, name := range []string{"bill.invoices", "system.status", "billing.bills", "billing.write", "billing.templates", "integration.use", "integration.admin"} {
 		if _, ok := tbl.Capabilities[name]; !ok {
 			t.Errorf("capability %s is missing", name)
 		}

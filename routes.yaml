@@ -275,6 +275,11 @@ routes:
   - {http: "GET /api/finance/workspaces/{workspace_id}/debts/{debt_id}/payments", grpc: finance.v1.FinanceService/ListDebtPayments, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/payments", grpc: finance.v1.FinanceService/RecordDebtPayment, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/adjust", grpc: finance.v1.FinanceService/AdjustDebt, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts/preview-schedule", grpc: finance.v1.FinanceService/PreviewDebtSchedule, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/loan", grpc: finance.v1.FinanceService/ConvertDebtToLoan, upstream: finance}
+  - {http: "DELETE /api/finance/workspaces/{workspace_id}/debts/{debt_id}/loan", grpc: finance.v1.FinanceService/RemoveDebtLoan, upstream: finance}
+  - {http: "POST /api/finance/workspaces/{workspace_id}/debts/{debt_id}/rates", grpc: finance.v1.FinanceService/SetDebtRate, upstream: finance}
+  - {http: "DELETE /api/finance/workspaces/{workspace_id}/debts/{debt_id}/rates/{effective_on}", grpc: finance.v1.FinanceService/DeleteDebtRate, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/debt-payments/{payment_id}/void", grpc: finance.v1.FinanceService/VoidDebtPayment, upstream: finance}
   - {http: "POST /api/finance/workspaces/{workspace_id}/debt-payments/{payment_id}/undo", grpc: finance.v1.FinanceService/UndoVoidDebtPayment, upstream: finance}
   # installments: a plan is metadata + a schedule; only the transfers and expenses it links move balances

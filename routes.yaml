@@ -423,5 +423,7 @@ capabilities:
   audit.export: {any_of: ["audit:event:export"]}
   audit.alerts: {any_of: ["audit:alert:manage"]}
   system.status: {any_of: ["system:status:read"]}
+  # PUT/DELETE /api/system/maintenance (the maintenance page of the admin app; not a gRPC route)
+  system.maintenance: {any_of: ["system:maintenance:write"]}
   # who identity addresses the new registrations to: the portal lists the "Administration" notification settings only for them
   registrations.approve: {any_of: ["identity:user:approve"]}

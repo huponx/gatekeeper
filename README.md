@@ -88,6 +88,10 @@ routes:
 | `GATEKEEPER_UPSTREAM_MAX_RECV_BYTES` | `16777216` | largest gRPC message accepted from an upstream (at least 1 MiB). A synchronous export of the dictionary travels in one message of up to `DICTIONARY_EXPORT_MAX_BYTES_CEILING` (10 MiB by default), so keep this above it plus a margin. Streamed downloads (below) use small chunks and are not bound by it |
 | `GATEKEEPER_ARGOCD_URL`, `GATEKEEPER_ARGOCD_TOKEN` | empty | turn on `GET /api/system/status` (the status of the ArgoCD applications for the admin home page): the address of `argocd-server` (in the cluster `http://argocd-server.argocd.svc.cluster.local`) and the API token of a read-only account (mm-ansible `argocd_api_tokens`). Both or neither. Without them the route answers 404 `not_configured` |
 | `GATEKEEPER_ARGOCD_PROJECT` | empty | list only the applications of this ArgoCD project |
+| `GATEKEEPER_MAINTENANCE` | `off` | static maintenance mode: `off`, `announce` (banner only) or `block` (banner and 503). The Redis key `gatekeeper:maintenance` overrides it while it exists (see "Maintenance mode") |
+| `GATEKEEPER_MAINTENANCE_MESSAGE` | generic text | default message of the banner and of the 503 |
+| `GATEKEEPER_MAINTENANCE_RETRY_AFTER` | `300s` | `Retry-After` of a block |
+| `GATEKEEPER_MAINTENANCE_BYPASS_TOKEN` | empty | from a Secret: a request with the header `X-Maintenance-Bypass: <token>` passes a block (smoke tests before reopening) |
 | `GATEKEEPER_POST_LOGIN_URL` | `/` | |
 | `GATEKEEPER_PORTAL_URL` | empty | the portal (https; http only with `ENV=local`): `GET /` redirects there and it is the post login fallback while `GATEKEEPER_POST_LOGIN_URL` is `/`. Without it `GET /` answers 404 |
 | `REDIS_*`, `PORT` (8080), `ENV`, `LOG_*` | | gocommon blocks |
@@ -268,6 +272,23 @@ Local `go.work` (git-ignored) points at `../gocommon`; after gocommon is release
 
 Not a gRPC route (so it is not in `routes.yaml`): gatekeeper calls the ArgoCD REST API (`GET /api/v1/applications`) with the read-only token and returns only `{apps: [{name, sync, health, revision, syncedAt}], checkedAt}`, no repository URLs or resource details. The caller must be signed in and hold `system:status:read` (migration V13 adds it to the catalog; `*` has it), else 403. The answer is cached for 30 seconds, a failed call answers 502 `unavailable` and the admin app says so without breaking its home page. The token is created by mm-ansible (`argocd_api_tokens`) into the Secret `gatekeeper-argocd` and read by the chart as `GATEKEEPER_ARGOCD_TOKEN`.
 
+## Maintenance mode
+
+For a maintenance window (for example the database split): users see a banner, and in `block` every request gets `503` with `Retry-After` and `{"error":{"code":"maintenance","message":...}}` (an HTML page when the browser asks for `text/html`). Always let through: `/healthz`, `/readyz`, `/metrics`, `POST /auth/backchannel-logout` and `GET /api/system/maintenance`. It stops only the traffic of the users that comes through gatekeeper; background jobs and workers of the services keep running.
+
+Switch it without a deploy through Redis (read with a 2 second cache; a Redis error never blocks):
+
+```
+SET gatekeeper:maintenance '{"mode":"announce","message":"Maintenance at 22:00","starts_at":"2026-12-05T22:00:00Z"}' EX 3600
+SET gatekeeper:maintenance '{"mode":"block","message":"Back in a few minutes"}' EX 3600
+SET gatekeeper:maintenance "plain text" EX 3600   # = block with that message
+DEL gatekeeper:maintenance                        # open again
+```
+
+The TTL is the safety net that turns it off by itself. `GET /api/system/maintenance` (public, no session or CSRF, never blocked, `Cache-Control: no-store`) returns `{"mode":"off|announce|block","message":"...","starts_at":"RFC3339, omitted when unset","retry_after":300,"expires_at":"RFC3339, omitted when the mode has no TTL (static mode)"}` for the banner of the web apps.
+
+**From the admin app** (no Redis access needed): `PUT /api/system/maintenance` with `{"mode":"off|announce|block","message":"optional","starts_at":"RFC3339 optional","ttl_seconds":600}` and `DELETE /api/system/maintenance`. They need a session (or a Bearer token), the Origin and `Csrf-Token` of a browser session like every other write, and the permission `system:maintenance:write` (capability `system.maintenance` in `routes.yaml`; declared in `protos/system/v1/permissions.proto`, seeded by `db-migration/migrations/identity/V2__identity_system_maintenance_permission.sql`; an admin with `*` has it). `ttl_seconds` is required for `announce` and `block` and must be 60..86400 (otherwise `400 invalid_request`), it is the TTL of the Redis key, so a forgotten block ends by itself. `mode: "off"` is the same as `DELETE` (the key is removed; the static `GATEKEEPER_MAINTENANCE` applies again, `off` by default). Both answer `200` with the same JSON as `GET`; each switch is logged (`maintenance switched`, with the actor). While the mode is `block` the middleware still lets every method of `/api/system/maintenance` and `GET /auth/me` through, so an admin can end the block from the UI; the handler is the guard (a user without the permission gets `403`). Sign in itself (`/auth/login`) is blocked: an admin whose session ended during a block uses `redis-cli DEL` or the bypass header. Metrics: `gatekeeper_maintenance` (1 while blocking) and `gatekeeper_maintenance_blocked_total`.
+
 ## Metrics
 
-`METRICS_ADDR` (default `:9100`, empty turns it off) serves `/metrics` for Prometheus: `http_*`, `grpc_client_*` per upstream, `gatekeeper_sse_streams`, `gatekeeper_sessions_total{event}`. The chart sets `application.metrics.enabled: true`, so Grafana Alloy scrapes the pods and ships the series to Grafana Cloud; the alerts and dashboards are in the `mm-monitoring` repository (the generic `platform` ones cover this service; `dashboards/gatekeeper.json` has the streams and session panels). Contract and naming rule: `gocommon/README.md`, "metrics".
+`METRICS_ADDR` (default `:9100`, empty turns it off) serves `/metrics` for Prometheus: `http_*`, `grpc_client_*` per upstream, `gatekeeper_sse_streams`, `gatekeeper_sessions_total{event}`, `gatekeeper_maintenance`, `gatekeeper_maintenance_blocked_total`. The chart sets `application.metrics.enabled: true`, so Grafana Alloy scrapes the pods and ships the series to Grafana Cloud; the alerts and dashboards are in the `mm-monitoring` repository (the generic `platform` ones cover this service; `dashboards/gatekeeper.json` has the streams and session panels). Contract and naming rule: `gocommon/README.md`, "metrics".

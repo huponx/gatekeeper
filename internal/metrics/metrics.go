@@ -16,13 +16,21 @@ var (
 	sseStreams = prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "gatekeeper_sse_streams", Help: "Server-sent event streams open right now.",
 	})
+	maintenance = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "gatekeeper_maintenance", Help: "1 while the maintenance mode blocks the traffic, else 0.",
+	})
+	maintenanceBlocked = prometheus.NewCounter(prometheus.CounterOpts{
+		Name: "gatekeeper_maintenance_blocked_total", Help: "Requests answered 503 by the maintenance mode.",
+	})
 	sessions = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gatekeeper_sessions_total", Help: "Session events, by event (created, logout, revoked, back_channel).",
 	}, []string{"event"})
 )
 
 // Collectors are the collectors to give to gocommon's metrics.NewRegistry.
-func Collectors() []prometheus.Collector { return []prometheus.Collector{sseStreams, sessions} }
+func Collectors() []prometheus.Collector {
+	return []prometheus.Collector{sseStreams, sessions, maintenance, maintenanceBlocked}
+}
 
 // StreamOpened and StreamClosed bracket an event stream.
 func StreamOpened() { sseStreams.Inc() }
@@ -34,3 +42,15 @@ func Session(event string, n int) {
 		sessions.WithLabelValues(event).Add(float64(n))
 	}
 }
+
+// Maintenance sets the gauge of the maintenance mode (true: blocking).
+func Maintenance(on bool) {
+	if on {
+		maintenance.Set(1)
+	} else {
+		maintenance.Set(0)
+	}
+}
+
+// MaintenanceBlocked counts a request refused by the maintenance mode.
+func MaintenanceBlocked() { maintenanceBlocked.Inc() }

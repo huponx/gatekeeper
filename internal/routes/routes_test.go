@@ -221,7 +221,7 @@ func TestShippedCapabilitiesAreDeclared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"bill.invoices", "system.status", "billing.bills", "billing.write", "billing.templates", "integration.use", "integration.admin", "audit.read", "audit.retention", "audit.export", "audit.alerts"} {
+	for _, name := range []string{"bill.invoices", "system.status", "system.maintenance", "billing.bills", "billing.write", "billing.templates", "integration.use", "integration.admin", "audit.read", "audit.retention", "audit.export", "audit.alerts"} {
 		if _, ok := tbl.Capabilities[name]; !ok {
 			t.Errorf("capability %s is missing", name)
 		}

@@ -67,6 +67,14 @@ type Gatekeeper struct {
 	ArgoCDToken   string `env:"GATEKEEPER_ARGOCD_TOKEN"`
 	ArgoCDProject string `env:"GATEKEEPER_ARGOCD_PROJECT"`
 
+	// Maintenance is the static maintenance mode: off, announce (banner only) or block (banner and 503). The Redis key
+	// gatekeeper:maintenance overrides it at run time. MaintenanceBypassToken lets requests with the header
+	// X-Maintenance-Bypass through a block.
+	Maintenance            string        `env:"GATEKEEPER_MAINTENANCE" envDefault:"off"`
+	MaintenanceMessage     string        `env:"GATEKEEPER_MAINTENANCE_MESSAGE"`
+	MaintenanceRetryAfter  time.Duration `env:"GATEKEEPER_MAINTENANCE_RETRY_AFTER" envDefault:"300s"`
+	MaintenanceBypassToken string        `env:"GATEKEEPER_MAINTENANCE_BYPASS_TOKEN"`
+
 	// UpstreamInsecure dials the upstreams without TLS (in-cluster traffic). Per upstream
 	// overrides live in the routes file.
 	UpstreamInsecure bool `env:"GATEKEEPER_UPSTREAM_INSECURE" envDefault:"true"`
@@ -128,6 +136,9 @@ func (c Gatekeeper) Validate() error {
 	}
 	if (c.ArgoCDURL == "") != (c.ArgoCDToken == "") {
 		return fmt.Errorf("GATEKEEPER_ARGOCD_URL and GATEKEEPER_ARGOCD_TOKEN go together (both or neither)")
+	}
+	if !slices.Contains([]string{"", "off", "announce", "block"}, c.Maintenance) {
+		return fmt.Errorf("GATEKEEPER_MAINTENANCE must be off, announce or block, got %q", c.Maintenance)
 	}
 	if c.UpstreamMaxRecvBytes != 0 && c.UpstreamMaxRecvBytes < 1<<20 {
 		return fmt.Errorf("GATEKEEPER_UPSTREAM_MAX_RECV_BYTES must be at least 1048576")

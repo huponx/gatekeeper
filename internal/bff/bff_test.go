@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"github.com/huponx/gatekeeper/internal/maintenance"
 	"github.com/huponx/gatekeeper/internal/routes"
 	"github.com/huponx/gocommon/apperror"
 	"github.com/huponx/gocommon/jwtx"
@@ -402,5 +403,34 @@ func TestSSEFrame(t *testing.T) {
 	}
 	if !strings.Contains(got, `"size":"0"`) || !strings.Contains(got, `a\nb`) {
 		t.Fatalf("frame %q", got)
+	}
+}
+
+type fakeMaint struct{ st maintenance.State }
+
+func (f fakeMaint) State(context.Context) maintenance.State { return f.st }
+
+func TestMaintenanceEndpoint(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	s := New(Config{PublicURL: "https://api.example.com", Origins: uiOrigins, Secure: true}, nil, nil, nil, nil, nil, &routes.Table{}, zap.NewNop())
+	r := gin.New()
+	s.Routes(r)
+	w := do(r, http.MethodGet, "/api/system/maintenance", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"mode":"off"`) || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("default: %d %s %v", w.Code, w.Body.String(), w.Header())
+	}
+	gate := maintenance.New(maintenance.Config{Mode: maintenance.Block, Message: "down"}, nil, zap.NewNop())
+	s.SetMaintenance(gate)
+	r = gin.New()
+	r.Use(gate.Handler())
+	s.Routes(r)
+	w = do(r, http.MethodGet, "/api/system/maintenance", nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"mode":"block"`) || !strings.Contains(w.Body.String(), `"message":"down"`) || !strings.Contains(w.Body.String(), `"retry_after":300`) {
+		t.Fatalf("block state: %d %s", w.Code, w.Body.String())
+	}
+	// an API route is blocked, the status endpoint is not
+	w = do(r, http.MethodGet, "/api/system/status", nil)
+	if w.Code != 503 || !strings.Contains(w.Body.String(), `"code":"maintenance"`) {
+		t.Fatalf("api blocked: %d %s", w.Code, w.Body.String())
 	}
 }

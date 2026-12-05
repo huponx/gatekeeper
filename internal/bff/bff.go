@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/huponx/gatekeeper/internal/maintenance"
 	"github.com/huponx/gatekeeper/internal/metrics"
 	"github.com/huponx/gatekeeper/internal/proxy"
 	"github.com/huponx/gatekeeper/internal/routes"
@@ -65,6 +66,9 @@ type StatusSource interface {
 	Apps(ctx context.Context) ([]systemstatus.App, error)
 }
 
+// MaintenanceCapability is the capability of routes.yaml that PUT and DELETE /api/system/maintenance need (not gRPC routes).
+const MaintenanceCapability = "system.maintenance"
+
 // StatusCapability is the capability of routes.yaml that GET /api/system/status needs (the route is not a gRPC one).
 const StatusCapability = "system.status"
 
@@ -88,6 +92,7 @@ type Server struct {
 	exch     Exchanger
 	table    *routes.Table
 	status   StatusSource
+	maint    MaintenanceSource
 	log      *zap.Logger
 	now      func() time.Time
 }
@@ -100,6 +105,81 @@ func New(cfg Config, oc *oidcclient.Client, v *jwtx.Verifier, st *session.Store,
 		}
 	}
 	return &Server{cfg: cfg, oidc: oc, verifier: v, sessions: st, caller: c, exch: ex, table: t, log: log, now: time.Now}
+}
+
+// MaintenanceSource tells the state of the maintenance mode (internal/maintenance.Gate).
+type MaintenanceSource interface {
+	State(ctx context.Context) maintenance.State
+}
+
+// MaintenanceWriter is a MaintenanceSource that can also be switched (internal/maintenance.Gate with Redis).
+type MaintenanceWriter interface {
+	Put(ctx context.Context, in maintenance.PutRequest) (maintenance.State, error)
+	Delete(ctx context.Context) (maintenance.State, error)
+}
+
+// SetMaintenance enables the state served by GET /api/system/maintenance; without it the mode is always "off".
+func (s *Server) SetMaintenance(m MaintenanceSource) { s.maint = m }
+
+// maintenanceState is public: no session, no CSRF, never blocked (the web apps poll it for their banner).
+func (s *Server) maintenanceState(c *gin.Context) {
+	st := maintenance.State{Mode: maintenance.Off, RetryAfter: 300}
+	if s.maint != nil {
+		st = s.maint.State(c.Request.Context())
+	}
+	c.JSON(http.StatusOK, st)
+}
+
+// maintenanceWrite is PUT and DELETE /api/system/maintenance: an admin switches the mode (the Redis key with a TTL).
+// Session, then Origin and CSRF (a Bearer token has none), then the capability system.maintenance (deny by default).
+// The block middleware lets these two methods through so the admin can end a block from the UI; this handler is the guard.
+func (s *Server) maintenanceWrite(c *gin.Context) {
+	_, sess, p, ok := s.authenticate(c)
+	if !ok {
+		return
+	}
+	if !isBearer(c) && !s.checkWrite(c, sess) {
+		return
+	}
+	if !s.table.CanDo(MaintenanceCapability, p.Perms) {
+		fail(c, http.StatusForbidden, "forbidden", "you are not allowed to do this")
+		return
+	}
+	w, ok := s.maint.(MaintenanceWriter)
+	if !ok {
+		fail(c, http.StatusNotFound, "not_configured", "the maintenance mode cannot be switched here")
+		return
+	}
+	var st maintenance.State
+	var err error
+	if c.Request.Method == http.MethodDelete {
+		st, err = w.Delete(c.Request.Context())
+	} else {
+		var in maintenance.PutRequest
+		dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 8<<10))
+		dec.DisallowUnknownFields()
+		if derr := dec.Decode(&in); derr != nil {
+			fail(c, http.StatusBadRequest, "invalid_request", "the body must be JSON: mode, message, starts_at, ttl_seconds")
+			return
+		}
+		st, err = w.Put(c.Request.Context(), in)
+	}
+	switch {
+	case errors.Is(err, maintenance.ErrInvalid):
+		msg := "invalid request"
+		if parts := strings.SplitN(err.Error(), "\n", 2); len(parts) == 2 {
+			msg = parts[1]
+		}
+		fail(c, http.StatusBadRequest, "invalid_request", msg)
+		return
+	case err != nil:
+		s.log.Error("maintenance switch", zap.Error(err))
+		fail(c, http.StatusServiceUnavailable, "unavailable", "try again")
+		return
+	}
+	s.log.Info("maintenance switched", zap.String("actor", p.Subject), zap.String("method", c.Request.Method),
+		zap.String("mode", st.Mode), zap.String("message", st.Message), zap.String("expires_at", st.ExpiresAt))
+	c.JSON(http.StatusOK, st)
 }
 
 // SetStatus enables GET /api/system/status; without it the route answers 404 not_configured.
@@ -122,6 +202,9 @@ func (s *Server) Routes(r *gin.Engine) {
 	r.POST("/auth/logout", s.logout)
 	r.POST("/auth/backchannel-logout", s.backchannelLogout)
 	r.GET("/api/system/status", s.systemStatus)
+	r.GET(maintenance.StatePath, s.maintenanceState)
+	r.PUT(maintenance.StatePath, s.maintenanceWrite)
+	r.DELETE(maintenance.StatePath, s.maintenanceWrite)
 	for _, rt := range s.table.Routes {
 		r.Handle(rt.Method, ginPath(rt.Path), s.route(rt))
 	}
@@ -354,7 +437,9 @@ func (s *Server) authenticate(c *gin.Context) (string, *session.Session, *authn.
 				s.clearCookie(c, sessionCookie)
 				fail(c, http.StatusUnauthorized, "unauthenticated", "sign in again")
 			} else {
-				s.log.Error("refresh session", zap.Error(err))
+				if !errors.Is(err, context.Canceled) {
+					s.log.Error("refresh session", zap.Error(err))
+				}
 				fail(c, http.StatusServiceUnavailable, "unavailable", "try again")
 			}
 			return "", nil, nil, false
@@ -403,7 +488,14 @@ func (s *Server) authenticateBearer(c *gin.Context) (string, *session.Session, *
 	return "", &session.Session{AccessToken: tok, Subject: p.Subject}, p, true
 }
 
+// refreshTimeout bounds the call to identity of a refresh and the writes after it (the lock lives 10 seconds).
+const refreshTimeout = 8 * time.Second
+
 // refresh renews the tokens; one replica does it, the others wait for its result.
+//
+// The renewal does not stop when the request that started it goes away (the browser left the page, the user
+// clicked a link): a refresh token is used once, so cutting the call to identity short could lose the rotated one
+// and end the session, and the lock would stay held until it expires, failing every request of the user meanwhile.
 func (s *Server) refresh(ctx context.Context, id string, sess *session.Session) (*session.Session, error) {
 	if sess.RefreshToken == "" {
 		_ = s.sessions.Delete(ctx, id)
@@ -415,9 +507,14 @@ func (s *Server) refresh(ctx context.Context, id string, sess *session.Session) 
 		return nil, err
 	}
 	if !got {
+		// wait for the holder; when it let go without a result (it failed), take the lock over instead of giving up
 		deadline := s.now().Add(3 * time.Second)
-		for s.now().Before(deadline) {
-			time.Sleep(100 * time.Millisecond)
+		for !got && s.now().Before(deadline) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(100 * time.Millisecond):
+			}
 			cur, err := s.sessions.Get(ctx, id)
 			if err != nil {
 				return nil, err
@@ -425,17 +522,25 @@ func (s *Server) refresh(ctx context.Context, id string, sess *session.Session) 
 			if s.now().Add(30 * time.Second).Before(cur.ExpiresAt) {
 				return cur, nil
 			}
+			if got, err = s.sessions.Lock(ctx, id, 10*time.Second); err != nil {
+				return nil, err
+			}
 		}
-		return nil, errors.New("refresh in progress elsewhere")
+		if !got {
+			return nil, errors.New("refresh in progress elsewhere")
+		}
 	}
-	defer s.sessions.Unlock(ctx, id)
+	// from here on the work is ours to finish, whatever happens to the request
+	work, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshTimeout)
+	defer cancel()
+	defer s.sessions.Unlock(work, id)
 	// another replica may have refreshed between our read and the lock
-	if cur, err := s.sessions.Get(ctx, id); err == nil && s.now().Add(30*time.Second).Before(cur.ExpiresAt) {
+	if cur, err := s.sessions.Get(work, id); err == nil && s.now().Add(30*time.Second).Before(cur.ExpiresAt) {
 		return cur, nil
 	}
-	t, err := s.oidc.Refresh(ctx, sess.RefreshToken)
+	t, err := s.oidc.Refresh(work, sess.RefreshToken)
 	if errors.Is(err, oidcclient.ErrInvalidGrant) {
-		_ = s.sessions.Delete(ctx, id) // revoked, expired or reused refresh token
+		_ = s.sessions.Delete(work, id) // revoked, expired or reused refresh token
 		metrics.Session(metrics.SessionRevoked, 1)
 		return nil, session.ErrNotFound
 	}
@@ -450,7 +555,7 @@ func (s *Server) refresh(ctx context.Context, id string, sess *session.Session) 
 	if t.IDToken != "" {
 		next.IDToken = t.IDToken
 	}
-	if err := s.sessions.Update(ctx, id, next); err != nil {
+	if err := s.sessions.Update(work, id, next); err != nil {
 		return nil, err
 	}
 	return &next, nil

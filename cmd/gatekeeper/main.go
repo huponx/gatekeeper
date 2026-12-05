@@ -13,6 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/huponx/gatekeeper/internal/appconfig"
 	"github.com/huponx/gatekeeper/internal/bff"
+	"github.com/huponx/gatekeeper/internal/maintenance"
 	"github.com/huponx/gatekeeper/internal/metrics"
 	"github.com/huponx/gatekeeper/internal/proxy"
 	"github.com/huponx/gatekeeper/internal/routes"
@@ -126,6 +127,11 @@ func main() {
 	router.Use(gin.Recovery(), httpx.Metrics(rpc), httpx.Logger(log), httpx.RequestContext(), httpx.AccessLog())
 	router.GET("/healthz", healthz.Live())
 	router.GET("/readyz", healthz.Ready(healthz.Check{Name: "redis", Fn: func(ctx context.Context) error { return rdb.Ping(ctx).Err() }}))
+	gate := maintenance.New(maintenance.Config{
+		Mode: cfg.Maintenance, Message: cfg.MaintenanceMessage, RetryAfter: cfg.MaintenanceRetryAfter,
+		BypassToken: cfg.MaintenanceBypassToken, Origins: cfg.Origins(),
+	}, maintenance.FromRedis(rdb), log)
+	router.Use(gate.Handler())
 	srvBFF := bff.New(bff.Config{
 		PublicURL: cfg.PublicURL, Origins: cfg.Origins(), PostLoginURL: cfg.PostLoginURL, PortalURL: cfg.PortalURL, ACRValues: cfg.DefaultACR,
 		Secure: !cfg.IsLocal() || len(cfg.PublicURL) > 8 && cfg.PublicURL[:8] == "https://",
@@ -137,6 +143,7 @@ func main() {
 		}
 		srvBFF.SetStatus(st)
 	}
+	srvBFF.SetMaintenance(gate)
 	srvBFF.Routes(router)
 
 	srv := &http.Server{

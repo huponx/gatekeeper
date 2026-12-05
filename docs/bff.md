@@ -190,6 +190,8 @@ serves every environment.
 - **Third-party cookie blocking.** It works because the apps and the gateway are same-site. A web app on an unrelated domain would not
   receive the cookie in the browsers that block third-party cookies. Keep the apps under the same registrable domain.
 
+Maintenance mode: a middleware before the BFF routes answers `503 {"error":{"code":"maintenance"}}` in `block` mode (switched by `GATEKEEPER_MAINTENANCE` or the Redis key `gatekeeper:maintenance`); the public `GET /api/system/maintenance` tells the web apps what banner to show, and `PUT`/`DELETE` of the same path (permission `system:maintenance:write`, capability `system.maintenance`, session + `Csrf-Token`, `ttl_seconds` 60..86400) let an admin switch it from the admin app; while blocked the middleware lets that path (all methods) and `GET /auth/me` through. Details in the README, "Maintenance mode".
+
 ## 10. Why one shared BFF and not one per app
 
 | One shared gateway (current) | One BFF per web app |

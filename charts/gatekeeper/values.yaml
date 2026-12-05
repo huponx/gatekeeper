@@ -18,6 +18,7 @@ routes:
     calendar: {target: "calendar.application.svc.cluster.local:9090"}
     billing: {target: "billing.application.svc.cluster.local:9090"}
     integration: {target: "integration.application.svc.cluster.local:9090"}
+    audit: {target: "audit.application.svc.cluster.local:9090"}
 
 application:
   # Grafana Alloy scrapes /metrics of METRICS_ADDR (:9100); alerts and dashboards live in the mm-monitoring repository.

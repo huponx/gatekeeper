@@ -191,6 +191,8 @@ routes:
   - {http: "GET /api/workspaces/{workspace_id}/membership", grpc: workspace.v1.WorkspaceService/GetMembership, upstream: workspace}
   - {http: "PUT /api/workspaces/{workspace_id}", grpc: workspace.v1.WorkspaceService/UpdateWorkspace, upstream: workspace}
   - {http: "DELETE /api/workspaces/{workspace_id}", grpc: workspace.v1.WorkspaceService/DeleteWorkspace, upstream: workspace}
+  # clears the data of a personal workspace in three services, one after the other: more time than the default
+  - {http: "POST /api/workspaces/{workspace_id}/reset", grpc: workspace.v1.WorkspaceService/ResetWorkspace, upstream: workspace, timeout: 120s}
   - {http: "GET /api/workspaces/{workspace_id}/members", grpc: workspace.v1.WorkspaceService/ListMembers, upstream: workspace}
   - {http: "PUT /api/workspaces/{workspace_id}/members/{user_id}/role", grpc: workspace.v1.WorkspaceService/UpdateMemberRole, upstream: workspace}
   - {http: "POST /api/workspaces/{workspace_id}/members/{user_id}/make-owner", grpc: workspace.v1.WorkspaceService/TransferOwnership, upstream: workspace}
@@ -378,6 +380,31 @@ routes:
   - {http: "POST /api/integration/admin/providers/{provider_id}/test", grpc: integration.v1.IntegrationService/AdminTestProvider, upstream: integration, timeout: 60s}
   # checks a spec without saving it (a path of its own: "validate" cannot sit beside {provider_id})
   - {http: "POST /api/integration/admin/provider-spec/validate", grpc: integration.v1.IntegrationService/AdminValidateSpec, upstream: integration}
+  # audit: admins read everything (audit:event:read); a user reads their own activity, a workspace owner or admin the
+  # workspace's. The lists take a filter object, so they are POST (the query string of the gateway is flat).
+  - {http: "POST /api/audit/events/search", grpc: audit.v1.AuditService/ListEvents, upstream: audit}
+  - {http: "GET /api/audit/events/{id}", grpc: audit.v1.AuditService/GetEvent, upstream: audit}
+  - {http: "GET /api/audit/actions", grpc: audit.v1.AuditService/GetActionNames, upstream: audit}
+  - {http: "GET /api/audit/me/events", grpc: audit.v1.AuditService/ListMyEvents, upstream: audit}
+  - {http: "POST /api/audit/workspaces/{workspace_id}/events/search", grpc: audit.v1.AuditService/ListWorkspaceEvents, upstream: audit}
+  - {http: "GET /api/audit/retention", grpc: audit.v1.AuditService/GetRetention, upstream: audit}
+  - {http: "PUT /api/audit/retention", grpc: audit.v1.AuditService/SetRetention, upstream: audit}
+  - {http: "PUT /api/audit/retention/categories/{category}", grpc: audit.v1.AuditService/SetCategoryRetention, upstream: audit}
+  - {http: "DELETE /api/audit/retention/categories/{category}", grpc: audit.v1.AuditService/DeleteCategoryRetention, upstream: audit}
+  - {http: "PUT /api/audit/retention/workspaces/{workspace_id}", grpc: audit.v1.AuditService/SetWorkspaceRetention, upstream: audit}
+  - {http: "DELETE /api/audit/retention/workspaces/{workspace_id}", grpc: audit.v1.AuditService/DeleteWorkspaceRetention, upstream: audit}
+  - {http: "POST /api/audit/retention/purge", grpc: audit.v1.AuditService/RunPurgeNow, upstream: audit}
+  - {http: "GET /api/audit/retention/purge", grpc: audit.v1.AuditService/GetPurgeStatus, upstream: audit}
+  # exports run in the background: start, poll, download (a stream, many MiB)
+  - {http: "POST /api/audit/exports", grpc: audit.v1.AuditService/StartExport, upstream: audit}
+  - {http: "GET /api/audit/me/exports", grpc: audit.v1.AuditService/ListMyExports, upstream: audit}
+  - {http: "GET /api/audit/exports/{id}", grpc: audit.v1.AuditService/GetExportStatus, upstream: audit}
+  - {http: "POST /api/audit/exports/{id}/cancel", grpc: audit.v1.AuditService/CancelExport, upstream: audit}
+  - {http: "GET /api/audit/exports/{id}/download", grpc: audit.v1.AuditService/DownloadExport, upstream: audit, download: true, stream: true, timeout: 30m}
+  - {http: "POST /api/audit/verify", grpc: audit.v1.AuditService/VerifyChain, upstream: audit, timeout: 120s}
+  - {http: "GET /api/audit/alert-rules", grpc: audit.v1.AuditService/ListAlertRules, upstream: audit}
+  - {http: "POST /api/audit/alert-rules", grpc: audit.v1.AuditService/SetAlertRule, upstream: audit}
+  - {http: "DELETE /api/audit/alert-rules/{id}", grpc: audit.v1.AuditService/DeleteAlertRule, upstream: audit}
 
 # Capabilities: a name and a rule (same shape as authz.v1.rule) for what the UI asks in /auth/me `allowed` and no route
 # stands for. Every permission must be declared in a permissions.proto, else gatekeeper does not start. The name has no
@@ -391,6 +418,10 @@ capabilities:
   billing.templates: {any_of: ["billing:template:write"]}
   integration.use: {any_of: ["integration:connection:use"]}
   integration.admin: {any_of: ["integration:provider:admin"]}
+  audit.read: {any_of: ["audit:event:read"]}
+  audit.retention: {any_of: ["audit:retention:manage"]}
+  audit.export: {any_of: ["audit:event:export"]}
+  audit.alerts: {any_of: ["audit:alert:manage"]}
   system.status: {any_of: ["system:status:read"]}
   # who identity addresses the new registrations to: the portal lists the "Administration" notification settings only for them
   registrations.approve: {any_of: ["identity:user:approve"]}

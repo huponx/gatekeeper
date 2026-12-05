@@ -639,7 +639,7 @@ func (s *Server) route(rt routes.Route) gin.HandlerFunc {
 			s.streamEvents(c, rt, body, tok)
 			return
 		}
-		out, err := s.caller.Call(c.Request.Context(), rt, body, tok)
+		out, err := s.caller.Call(upstreamCtx(c), rt, body, tok)
 		if err != nil {
 			s.writeError(c, rt, err)
 			return
@@ -676,7 +676,7 @@ func (s *Server) anonymousDownload(rt routes.Route) gin.HandlerFunc {
 			s.streamFile(c, rt, body, tok)
 			return
 		}
-		out, err := s.caller.Call(c.Request.Context(), rt, body, tok)
+		out, err := s.caller.Call(upstreamCtx(c), rt, body, tok)
 		if err != nil {
 			s.writeError(c, rt, err)
 			return
@@ -701,7 +701,7 @@ func (s *Server) streamFile(c *gin.Context, rt routes.Route, body []byte, tok st
 		want    int64
 		wrote   int64
 	)
-	err := s.caller.CallStream(c.Request.Context(), rt, body, tok, func(m *dynamicpb.Message) error {
+	err := s.caller.CallStream(upstreamCtx(c), rt, body, tok, func(m *dynamicpb.Message) error {
 		d := m.Descriptor().Fields()
 		if !started {
 			started = true
@@ -764,7 +764,7 @@ func (s *Server) streamEvents(c *gin.Context, rt routes.Route, body []byte, tok 
 	defer metrics.StreamClosed()
 	rc := http.NewResponseController(c.Writer)
 	started := false
-	err := s.caller.CallStream(c.Request.Context(), rt, body, tok, func(m *dynamicpb.Message) error {
+	err := s.caller.CallStream(upstreamCtx(c), rt, body, tok, func(m *dynamicpb.Message) error {
 		frame, err := sseFrame(m)
 		if err != nil {
 			return err
@@ -902,4 +902,10 @@ func mapCode(c codes.Code) (int, string) {
 	default:
 		return http.StatusInternalServerError, "internal"
 	}
+}
+
+// upstreamCtx is the context of a call to an upstream service: the request, and the address and browser of the caller,
+// which the upstream may record (audit).
+func upstreamCtx(c *gin.Context) context.Context {
+	return proxy.WithClient(c.Request.Context(), c.ClientIP(), c.Request.UserAgent())
 }

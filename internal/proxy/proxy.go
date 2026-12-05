@@ -193,7 +193,7 @@ func (p *Proxy) Call(ctx context.Context, r routes.Route, body []byte, token str
 	if err != nil {
 		return nil, &Error{Kind: KindUnavailable, Err: err}
 	}
-	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+	ctx = outgoing(ctx, token)
 	if r.Timeout > 0 { // the gRPC client only adds its default deadline when there is none
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, r.Timeout)
@@ -225,7 +225,7 @@ func (p *Proxy) CallStream(ctx context.Context, r routes.Route, body []byte, tok
 	if err != nil {
 		return &Error{Kind: KindUnavailable, Err: err}
 	}
-	ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+token)
+	ctx = outgoing(ctx, token)
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if r.Timeout > 0 {
@@ -276,3 +276,36 @@ type Error struct {
 
 func (e *Error) Error() string { return e.Err.Error() }
 func (e *Error) Unwrap() error { return e.Err }
+
+// MDClientIP and MDClientUserAgent carry the address and the browser of the person behind a call to the upstream (the
+// audit trail records them). Only gatekeeper sets them: what the client sends in these headers is never forwarded.
+const (
+	MDClientIP        = "x-client-ip"
+	MDClientUserAgent = "x-client-user-agent"
+)
+
+type clientKey struct{}
+
+type client struct{ ip, ua string }
+
+// WithClient says who the caller of the next Call is, for the upstream.
+func WithClient(ctx context.Context, ip, userAgent string) context.Context {
+	return context.WithValue(ctx, clientKey{}, client{ip: ip, ua: userAgent})
+}
+
+// outgoing is the metadata of an upstream call: the bearer token, and the client when known.
+func outgoing(ctx context.Context, token string) context.Context {
+	pairs := []string{"authorization", "Bearer " + token}
+	if c, ok := ctx.Value(clientKey{}).(client); ok {
+		if c.ip != "" {
+			pairs = append(pairs, MDClientIP, c.ip)
+		}
+		if ua := c.ua; ua != "" {
+			if len(ua) > 256 {
+				ua = ua[:256]
+			}
+			pairs = append(pairs, MDClientUserAgent, ua)
+		}
+	}
+	return metadata.AppendToOutgoingContext(ctx, pairs...)
+}
